@@ -1,5 +1,5 @@
 /*
-DOOM generic portado para Harbour com interfaces minimas em C para acesso a allegro.
+DOOM generic portado para Harbour.
 
 Por Wagner Nunes da Silva
 
@@ -9,8 +9,8 @@ vagucs@gmail.com
 
 www.vagucs.com.br
 */
-#ifndef __I_ALLEGRO_SOUND__
-#define __I_ALLEGRO_SOUND__
+#ifndef __I_SDL_SOUND__
+#define __I_SDL_SOUND__
 
 #include "i_sound.ch"
 

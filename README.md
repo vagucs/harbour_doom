@@ -1,10 +1,10 @@
 # doom_hb
 
-![DOOM running on Harbour with Allegro](screenshot/doom1.png)
+![DOOM running on Harbour with SDL3](screenshot/doom1.png)
 
 **Video:** [DOOM running in Harbour/xBase](https://youtu.be/iigjFIW7peM)
 
-DOOM generic ported to Harbour. The window is SDL3. Sound and MIDI stay on Allegro 4.2.2.
+DOOM generic ported to Harbour. The window, keyboard, clock and sound effects use SDL3. MIDI goes through the Windows sequencer, the same path as cobol_doom, because SDL3 does not play MIDI.
 
 By **Wagner Nunes da Silva**
 
@@ -24,7 +24,7 @@ Versão em português: [README.pt.md](README.pt.md)
 
 The Chocolate Doom / doomgeneric engine (game logic, renderer, menu, HUD, WAD, high-level sound) lives in **Harbour** (`.prg` / `.ch` files).
 
-The window is created by the Harbour **GTALLEG** / **llibg** GT (`config_driver`, `config_lib`, `SetMode`), not by a raw `set_gfx_mode` call. The internal DOOM framebuffer is still 320×200, 8-bit (`I_VideoBuffer`).
+The window is an SDL3 window. The internal DOOM framebuffer is still 320×200, 8-bit (`I_VideoBuffer`), scaled by SDL3 when it is presented.
 
 The built executable is `Doom_hb.exe`.
 
@@ -41,7 +41,7 @@ What the port is meant to teach:
 - **Reading C through the eyes of another language.** Every `.prg` file has a C counterpart in `base_c/` with the same function names and, as far as possible, the same structure. You can open `p_user.c` and `p_user.prg` side by side and follow the translation line by line.
 - **What pointers really do.** Harbour has no pointers. Each time the C code uses `->`, `&`, pointer arithmetic, `memcpy` or a linked list, the port has to express the *intent* with objects, references, strings and indexes. That makes visible what the C code was doing implicitly.
 - **Integer arithmetic and overflow.** DOOM relies on 32-bit wrap-around, unsigned angles (`angle_t`) and 16.16 fixed-point (`fixed_t`). Harbour numbers do not wrap, so the port must emulate it explicitly (`AsU32`, `UShr`, `Shar`, `FixedMul`). You learn *why* the original works, not just *that* it works.
-- **Where an interpreted/VM language is enough, and where it is not.** The whole engine runs in Harbour; C is kept only for native APIs (Allegro) and a few hot-path helpers. The line between the two is documented in [What remains in C, and why](#what-remains-in-c-and-why), and the performance work (for example, moving bit operations to `HB_FUNC`) shows how to measure before optimizing.
+- **Where an interpreted/VM language is enough, and where it is not.** The whole engine runs in Harbour; C is kept only for native APIs (SDL3, the Windows MIDI sequencer) and a few hot-path helpers. The line between the two is documented in [What remains in C, and why](#what-remains-in-c-and-why), and the performance work (for example, moving bit operations to `HB_FUNC`) shows how to measure before optimizing.
 - **Harbour itself, applied to a large real program.** Classes, codeblocks, the preprocessor (`#translate`), `MEMVAR`/`PUBLIC`/`STATIC` scoping, and `#pragma BEGINDUMP` for inline C — all used at scale, in a program of about 50,000 lines across more than 100 `.prg` files.
 - **Legacy modernization.** The same techniques apply when porting any old C/C++ system to a higher-level language: keep behavior identical, isolate the native layer, and verify results against the original.
 
@@ -72,7 +72,7 @@ The table below is the same six-language comparison used in every `*_doom` READM
 | 32-bit wrap                 | `AsU32` / `AsInt32`                               | `as_u32` / `as_i32`                             | `Compat::asU32` / `asI32`                | `asU32` / `asI32`                           | `int` already wraps                         |
 | `fixed_t` 16.16             | `FixedMul` / `FixedDiv`                           | `fixed_mul` / `fixed_div`                       | `Compat::fixedMul` / `fixedDiv`          | `fixedMul` / `fixedDiv` (BigInt)            | `fixedMul` / `fixedDiv` (`long`)            |
 | `byte *` framebuffer        | Harbour string                                    | `bytearray` + numpy LUT                         | `array<int>` + SDL ARGB8888              | `Uint8Array` + SDL ARGB8888                 | `int[]` + SDL ARGB8888                      |
-| Allegro 4.2.2               | GTALLEG / llibg                                   | pygame                                          | SDL2 via FFI                             | SDL2 via koffi                              | SDL2 via JNA                                |
+| SDL3                        | SDL3 window, mixer and Windows MIDI           | pygame                                          | SDL2 via FFI                             | SDL2 via koffi                              | SDL2 via JNA                                |
 | `Z_Malloc`                  | GC                                                | GC                                              | GC                                       | GC                                          | GC                                          |
 | `PUBLIC` globals            | `PUBLIC` / `MEMVAR`                               | fields on `Game`                                | public fields on `Game`                  | public fields on `Game`                     | public fields on `Game`                     |
 | 100+ `.prg` files           | 1:1 with C                                        | condensed `doom/*.py`                           | condensed `src/*.php`                    | condensed `src/*.ts`                        | condensed `src/doom/*.java`                 |
@@ -361,35 +361,24 @@ Harbour (`doomdef.ch`):
 
 C is **not** the game engine. It stays only where Harbour cannot talk to a native API, or where the original code depends on 32/64-bit overflow and pointers.
 
-### 1. Harbour ↔ Allegro 4 bindings (`#pragma BEGINDUMP`)
+### 1. Harbour ↔ SDL3 bindings (`#pragma BEGINDUMP`)
 
-Allegro 4 is a C library (`BITMAP *`, `SAMPLE *`, `MIDI *`, palette, `stretch_blit`, key queue, mixer). Harbour cannot touch those pointers without an `HB_FUNC` wrapper.
+SDL3 and the Windows MIDI sequencer are C APIs. Harbour reaches them through `HB_FUNC` wrappers.
 
 | File | What the C does | Why |
 |---|---|---|
-| `doomgeneric_allegro.prg` | Scratch bitmap, 8-bit palette, `stretch_blit`, keyboard, ticks, window title, CRT filter (`-crt`) | Allegro hardware/API; a Harbour per-pixel blit is too slow for 35 fps |
+| `i_sdl3.prg` | Window, texture, keyboard, ticks, present | SDL3 video API |
+| `doomgeneric_sdl.prg` | SDL3 startup and the legacy screen buffer | The game calls `DG_*`; the picture is presented by SDL3 |
 | `i_video.prg` | Optional C blit (`IVideoSetPalette` / `IVideoFinishUpdate`) | Video runs **100% in Harbour** by default. If that is too slow, use `-videoc` to copy and scale the 320×200 framebuffer in C |
-| `i_allegrosound.prg` | Mixer, samples, voices, volume/pan | Allegro `SAMPLE *` and mixer |
-| `i_allegromusic.prg` | MIDI load/play/pause | Allegro `MIDI *` |
+| `i_sdlsound.prg` | Mixes up to 16 voices into an SDL3 stream at 11025 Hz | SDL3 has no DOOM sample player; the mix is pumped from the game thread |
+| `i_winmusic.prg` | Converts MUS to MIDI and plays it with `mciSendString` | SDL3 does not play MIDI. Same sequencer path as cobol_doom |
 | `m_fixed.prg` | 64-bit `FixedMul` / `FixedDiv` | Must match original DOOM overflow/shift (`FRACBITS = 16`) |
 | `xhb_compat.prg` | Bit operations `hb_qbitAnd/Or/Xor/Not`, shifts `UShr` / `Shar` | Called constantly by the renderer and game logic. In C they are about 1.6× (bit ops) to 6–7× (shifts) faster than the PRG versions, with identical results. The original PRG `Shar` is kept as a comment for reference |
 | `i_system.prg` | `malloc` and Windows `MessageBox` | Zone memory as a C pointer; native error box |
 | `d_iwad.prg` | Windows registry read | Find IWADs installed by the original game |
 | `m_misc.prg` | OEM → UTF-8 | Win32 code-page conversion |
 
-### 2. GT Allegro / xAllegro (third-party C)
-
-Linked by `doom_hb.hbp`:
-
-| File | Role |
-|---|---|
-| `xAllegro/gtallegd.c` | Harbour GT on top of Allegro. In game-video mode (`AllegGameVideo(.T.)`) the console refresh does **not** overwrite the screen; `alleg_present_bitmap` stretches into the window |
-| `xAllegro/ssf.c` | GT font |
-| `xAllegro/ambiente.prg` | Wrappers (`_set_window_title`, desktop resolution, etc.) |
-
-Without this C, Harbour cannot open the DirectX window (`GFX_DIRECTX_WIN`) on this stack.
-
-### 3. What is **not** part of the Harbour build
+### 2. What is **not** part of the Harbour build
 
 | Folder | Role |
 |---|---|
@@ -404,7 +393,7 @@ Without this C, Harbour cannot open the DirectX window (`GFX_DIRECTX_WIN`) on th
 
 - Harbour with `hbmk2` in `C:\HARBOUR\BIN`
 - MinGW 4.8.1 in `c:\mingw-4.8.1` (gcc and libs)
-- Static Allegro 4.2.2: `c:\mingw-4.8.1\lib\liballeg.a`
+- SDL3 headers and import library in `sdl3/` (`SDL3.dll` is copied next to the exe)
 - xHarbour compatibility: `hbmk2 -lxhb`
 
 ### Build the Harbour port (the one you run)
@@ -441,7 +430,7 @@ Doom_hb.exe -iwad doom2.wad
 Doom_hb.exe doom2.wad
 ```
 
-With no argument it looks for, in order: `-iwad`, a bare `*.wad` argument, a Chocolate Doom-style search, then local files (`doom1.wad`, `doom.wad`, `doom2.wad`, `plutonia.wad`, `tnt.wad`, Freedoom).
+With no argument it looks for, in order: `-iwad`, a bare `*.wad` argument, then `doom1.wad` before the other local IWADs (`doom2.wad`, `doom.wad`, `plutonia.wad`, `tnt.wad`, Freedoom).
 
 The minimal boot starts at **E1M1 / MAP01**, skill **Hurt Me Plenty** (`MINIAL_*` in `boot.ch`).
 
@@ -564,7 +553,7 @@ Video runs **100% in Harbour** by default (palette and `I_FinishUpdate`). If tha
 | `-gfxmode rgba8888` | 32 bpp framebuffer (default when not CMAP256) |
 | `-gfxmode rgb565` | 16 bpp framebuffer |
 | `-fullscreen` | Open SDL3 full screen. Alt+Enter toggles it |
-| `-crt` | Allegro CRT filter. The SDL3 picture does not use it |
+| `-crt` | Accepted and ignored. The SDL3 picture has no CRT filter |
 | `-fps` | Show the last second and the average since the counter started, at the top-right of the screen |
 | `-colors N` | Quantize `PLAYPAL` to at most N distinct colors (2–256). Only index 0 is reserved; the rest uses farthest-point. Near-gray colors prefer a low-saturation match so floors stay gray. The result is darkened by 5%. Applies to pain/bonus/radiation palettes and gamma too |
 
@@ -595,10 +584,10 @@ Startup logs `I_InitGraphics: video path: Harbour` or `C`.
 ```
 doom_hb.hbp          hbmk2 project
 compile.bat          Harbour build
-main.prg             opens the GTALLEG window and calls doom_hb_Create()
+main.prg             starts the game
 boot.prg             picks the IWAD and starts the game
+i_sdl3.prg           SDL3 window, keyboard and present
 *.prg / *.ch         engine in Harbour
-xAllegro/            Allegro GT + C wrappers
 ```
 
 ---
@@ -607,7 +596,7 @@ xAllegro/            Allegro GT + C wrappers
 
 1. **id Software DOOM** (1993) — original engine
 2. **Chocolate Doom / doomgeneric** — portable C
-3. **[harbour_doom](https://github.com/vagucs/harbour_doom)** — Harbour + Allegro 4.2.2 (`Doom_hb.exe`) (this tree)
+3. **[harbour_doom](https://github.com/vagucs/harbour_doom)** — Harbour + SDL3 (`Doom_hb.exe`) (this tree)
 4. **[python_doom](https://github.com/vagucs/python_doom)** — Python + pygame
 5. **[php_doom](https://github.com/vagucs/php_doom)** — PHP 8 CLI + SDL2 FFI
 6. **[node_doom](https://github.com/vagucs/node_doom)** — Node.js CLI + TypeScript + SDL2 (koffi)

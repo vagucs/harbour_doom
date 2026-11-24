@@ -1,5 +1,5 @@
 /*
-DOOM generic portado para Harbour com interfaces minimas em C para acesso a allegro.
+DOOM generic portado para Harbour.
 
 Por Wagner Nunes da Silva
 
@@ -199,6 +199,15 @@ RETURN NIL
 STATIC FUNCTION SearchDirectoryForIWAD( dir, mask, mission )
     LOCAL filename
     LOCAL i
+
+    /* doom1.wad e o padrao quando os dois IWADs estao na mesma pasta. */
+    IF MissionInMask( doom, mask )
+        filename := CheckDirectoryHasIWAD( dir, "doom1.wad" )
+        IF filename != NIL
+            mission := doom
+            RETURN filename
+        ENDIF
+    ENDIF
 
     FOR i := 0 TO Len( iwads ) - 1
         IF ! MissionInMask( iwads[ i + 1 ]:mission, mask )

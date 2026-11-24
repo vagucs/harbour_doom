@@ -21,11 +21,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-if not exist "c:\mingw-4.8.1\lib\liballeg.a" (
-    echo ERRO: liballeg.a nao encontrada em c:\mingw-4.8.1\lib
-    exit /b 1
-)
-
 echo Compilando doom_hb com hbmk2 -lxhb...
 hbmk2 -lxhb doom_hb.hbp %*
 if errorlevel 1 (

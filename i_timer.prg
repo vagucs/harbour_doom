@@ -1,5 +1,5 @@
 /*
-DOOM generic portado para Harbour com interfaces minimas em C para acesso a allegro.
+DOOM generic portado para Harbour.
 
 Por Wagner Nunes da Silva
 
