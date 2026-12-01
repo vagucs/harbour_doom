@@ -26,6 +26,7 @@ PROCEDURE Main()
     LOCAL nNow
     LOCAL nWait
     LOCAL i
+    LOCAL lTimedemo
     MEMVAR myargv
 
     doom_hb_Create()
@@ -33,6 +34,7 @@ PROCEDURE Main()
     nMaxFps := 0
     nFrameMs := 0
     nNext := 0
+    lTimedemo := M_ParmExists( "-timedemo" )
     i := M_CheckParmWithArgs( "-maxfps", 1 )
     IF i > 0
         nMaxFps := Int( Val( myargv[ i + 1 + 1 ] ) )
@@ -40,7 +42,7 @@ PROCEDURE Main()
             nMaxFps := 0
         ENDIF
     ENDIF
-    IF nMaxFps > 0 .AND. ! M_ParmExists( "-timedemo" )
+    IF nMaxFps > 0 .AND. ! lTimedemo
         OutStd( "max fps: " + hb_ntos( nMaxFps ) + hb_eol() )
         nFrameMs := Int( 1000 / nMaxFps )
         IF nFrameMs < 1
@@ -62,6 +64,8 @@ PROCEDURE Main()
             ELSEIF nWait < -nFrameMs
                 nNext := I_GetTimeMS()
             ENDIF
+        ELSEIF ! lTimedemo
+            I_Sleep( 1 )
         ENDIF
     ENDDO
 

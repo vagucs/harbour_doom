@@ -559,8 +559,19 @@ FUNCTION TryRunTics()
         ENDIF
     ENDIF
 
+    // Sem tic devido, volta já. Quem chama pinta o quadro atual.
+    // Forçar counts = 1 dormia até o próximo tic e prendia a janela em 35 Hz.
+    // O timedemo (singletics) continua esperando um tic.
     IF counts < 1
-        counts := 1
+        IF singletics
+            counts := 1
+        ELSE
+            RETURN NIL
+        ENDIF
+    ENDIF
+
+    IF ! singletics .AND. counts > 5
+        counts := 5
     ENDIF
 
     DO WHILE ! PlayersInGame() .OR. lowtic < Int( gametic / ticdup ) + counts
